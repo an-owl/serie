@@ -1,0 +1,10 @@
+[package]
+name = "elf-ar"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clap = "4.6.1"
+object = "0.39.1"
+
+
