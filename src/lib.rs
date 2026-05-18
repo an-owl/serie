@@ -2,7 +2,7 @@ use elf::endian::AnyEndian;
 use elf::section::SectionHeader;
 use elf::ElfStream;
 use std::collections::BTreeMap;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::path::Path;
 
@@ -62,10 +62,52 @@ impl<'a> ElfArchive {
         )
     }
 
-
+    pub fn get_file(&'_ mut self, f_name: &CStr) -> Option<ArchiveFile<'_>> {
+        let shdr = self.files.get(f_name)?;
+        let (t, None) = self.file.section_data(shdr).inspect_err(|e| eprintln!("Failed to get file `{:?}`: {e:?}", f_name)).ok()? else {
+            panic!("No compression support yet")
+        };
+        Some(
+            ArchiveFile {
+                header: shdr.into(),
+                data: t,
+            }
+        )
+    }
 }
 
+pub struct ArchiveFile<'a> {
+    header: ArchiveHeader,
+    data: &'a [u8]
+}
 
+#[repr(C)]
+struct ArchiveHeader {
+    sh_name: u32,
+    sh_type: u32,
+    //sh_flags: u32,
+    file_mode: u16,
+    _reserved: u16,
+    _unused: u32, // Truncated in elf32
+    file_owner: libc::uid_t,
+    _unused1: u32,
+    sh_offset: u64,
+    file_group: libc::gid_t, // see file_owner
+    _unused2: u32,
+    sh_link: u32, // Unused
+    sh_info: u32, // Unused
+    sh_addralign: u64, // Unused, truncated in elf32
+    sh_entsize: u64, // Only bottom byte is used. Must be 4 or 8 in when `sh_type` is SHT_AR_DIR
+}
+
+impl From<&SectionHeader> for ArchiveHeader {
+    fn from(sh: &SectionHeader) -> Self {
+        // SAFETY: ArchiveHeader is designed to be cast from SectionHeader
+        unsafe {
+            core::mem::transmute_copy(sh)
+        }
+    }
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -79,7 +121,8 @@ pub enum Error {
 mod tests {
     use crate::abi::SHT_AR_FILE;
     use crate::ElfArchive;
-    use std::ffi::CString;
+    use std::ffi::{CStr, CString};
+    use std::fs;
 
     #[test]
     fn test_file_loading() {
@@ -87,6 +130,15 @@ mod tests {
         assert!(ar.root.is_none());
         let file = ar.files.get(&CString::new(b"smolspite.ppm").unwrap()).unwrap();
         assert_eq!(file.sh_type, SHT_AR_FILE);
+    }
+
+    #[test]
+    fn file_fetch_simple() {
+        let mut ar = ElfArchive::open("tests/resc/sandbox").unwrap();
+        let file = ar.get_file(CStr::from_bytes_until_nul(b"smolspite.ppm\0").unwrap()).unwrap();
+
+        let smolspite = fs::read("tests/resc/smolspite.ppm").unwrap();
+        assert_eq!(file.data, smolspite);
     }
 }
 
