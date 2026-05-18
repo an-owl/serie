@@ -5,6 +5,5 @@ edition = "2024"
 
 [dependencies]
 clap = "4.6.1"
-object = "0.39.1"
-
-
+llvm-tools = "0.1.1"
+elf = "0.8.0"
