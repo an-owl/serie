@@ -161,6 +161,16 @@ mod tests {
         let smolspite = fs::read("tests/resc/smolspite.ppm").unwrap();
         assert_eq!(file.data, smolspite);
     }
+
+    #[test]
+    fn file_info() {
+        let mut ar = ElfArchive::open(TEST_FILE).unwrap();
+        let file = ar.get_file(CStr::from_bytes_until_nul(SMOLSPITE_NAME).unwrap()).unwrap();
+        assert_eq!(file.owner(), (0x1000,0x1001));
+        let data = file.data();
+        let smol = File::open("tests/resc/smolspite.ppm").unwrap();
+        assert_eq!(data.len() as u64, smol.metadata().unwrap().len());
+    }
 }
 
 mod abi {
