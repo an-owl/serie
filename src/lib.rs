@@ -81,30 +81,47 @@ pub struct ArchiveFile<'a> {
     data: &'a [u8]
 }
 
-#[repr(C)]
 struct ArchiveHeader {
-    sh_name: u32,
-    sh_type: u32,
-    //sh_flags: u32,
-    file_mode: u16,
-    _reserved: u16,
-    _unused: u32, // Truncated in elf32
+    _sh_name: u32,
+    _sh_type: u32,
+    _sh_flags: u64,
     file_owner: libc::uid_t,
-    _unused1: u32,
-    sh_offset: u64,
-    file_group: libc::gid_t, // see file_owner
-    _unused2: u32,
-    sh_link: u32, // Unused
-    sh_info: u32, // Unused
-    sh_addralign: u64, // Unused, truncated in elf32
-    sh_entsize: u64, // Only bottom byte is used. Must be 4 or 8 in when `sh_type` is SHT_AR_DIR
+    file_group: libc::gid_t, // Not supported on elf32, use current group instead
+    _sh_offset: u64,
+    _sh_size: u64,
+    _sh_link: u32, // Unallocated
+    _sh_info: u32,
+    _sh_addralign: u64, // Unused, truncated in elf32
+    _sh_entsize: u64, // Only bottom byte is used. Must be 4 or 8 in when `sh_type` is SHT_AR_DIR
+}
+
+impl ArchiveFile<'_> {
+    /// Returns the file uid/gid.
+    pub const fn owner(&self) -> (libc::uid_t, libc::gid_t) {
+        (self.header.file_owner, self.header.file_group)
+    }
+
+    /// Returns the file data.
+    pub fn data(&'_ self) -> std::borrow::Cow<'_, [u8]> {
+        std::borrow::Cow::from(self.data)
+    }
 }
 
 impl From<&SectionHeader> for ArchiveHeader {
     fn from(sh: &SectionHeader) -> Self {
-        // SAFETY: ArchiveHeader is designed to be cast from SectionHeader
-        unsafe {
-            core::mem::transmute_copy(sh)
+
+        Self {
+            _sh_name: sh.sh_name,
+            _sh_type: sh.sh_type,
+            _sh_flags: sh.sh_flags,
+            file_owner: sh.sh_addr as libc::uid_t,
+            file_group: (sh.sh_addr >> libc::gid_t::BITS) as libc::gid_t,
+            _sh_offset: sh.sh_offset,
+            _sh_size: sh.sh_size,
+            _sh_link: sh.sh_link,
+            _sh_info: sh.sh_info,
+            _sh_addralign: sh.sh_addralign,
+            _sh_entsize: sh.sh_entsize,
         }
     }
 }
