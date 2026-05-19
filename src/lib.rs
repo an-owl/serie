@@ -138,21 +138,25 @@ pub enum Error {
 mod tests {
     use crate::abi::SHT_AR_FILE;
     use crate::ElfArchive;
-    use std::ffi::{CStr, CString};
+    use std::ffi::CStr;
     use std::fs;
+    use std::fs::File;
+
+    const TEST_FILE: &str = "tests/resc/bash";
+    const SMOLSPITE_NAME: &[u8] = b"smolspite.ppm\0";
 
     #[test]
     fn test_file_loading() {
-        let ar = ElfArchive::open("tests/resc/sandbox").unwrap();
+        let ar = ElfArchive::open(TEST_FILE).unwrap();
         assert!(ar.root.is_none());
-        let file = ar.files.get(&CString::new(b"smolspite.ppm").unwrap()).unwrap();
+        let file = ar.files.get(CStr::from_bytes_until_nul(SMOLSPITE_NAME).unwrap()).unwrap();
         assert_eq!(file.sh_type, SHT_AR_FILE);
     }
 
     #[test]
     fn file_fetch_simple() {
-        let mut ar = ElfArchive::open("tests/resc/sandbox").unwrap();
-        let file = ar.get_file(CStr::from_bytes_until_nul(b"smolspite.ppm\0").unwrap()).unwrap();
+        let mut ar = ElfArchive::open(TEST_FILE).unwrap();
+        let file = ar.get_file(CStr::from_bytes_until_nul(SMOLSPITE_NAME).unwrap()).unwrap();
 
         let smolspite = fs::read("tests/resc/smolspite.ppm").unwrap();
         assert_eq!(file.data, smolspite);
