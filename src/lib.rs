@@ -4,24 +4,26 @@ use elf::ElfStream;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+pub mod write;
 
 pub struct ElfArchive {
+    path: PathBuf,
     file: ElfStream<AnyEndian, File>,
     /// Indicates the archive root directory
     root: Option<usize>,
     files: BTreeMap<CString, SectionHeader>,
 }
 
-impl<'a> ElfArchive {
+impl ElfArchive {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
-        let f = File::open(path).map_err(|e| Error::FailedToOpen(e))?;
-        let mut elf: ElfStream<AnyEndian,_> = ElfStream::open_stream(f).map_err(|e| Error::FailedToRead(e))?;
+        let f = File::open(&path).map_err(Error::FailedToOpen)?;
+        let mut elf: ElfStream<AnyEndian,_> = ElfStream::open_stream(f).map_err(Error::FailedToRead)?;
 
         let strings_header = elf.section_headers()[elf.ehdr.e_shstrndx as usize];
 
-        let (strings, None) = elf.section_data(&strings_header).map_err(|e| Error::NoStrings(e))? else {
+        let (strings, None) = elf.section_data(&strings_header).map_err(Error::NoStrings)? else {
             panic!("No compression support yet")
         };
         let strings = Vec::from(strings);
@@ -30,10 +32,7 @@ impl<'a> ElfArchive {
 
         for (sh_num, section) in elf.section_headers().iter().enumerate().filter(|(_,sh)| {
             // Filter out all unimportant sections.
-            match sh.sh_type {
-                abi::SHT_AR_FILE..abi::SHT_AR_LAST => true,
-                _ => false,
-            }
+            matches!(sh.sh_type, abi::SHT_AR_FILE..abi::SHT_AR_LAST)
         }) {
 
             let string = match section.sh_type {
@@ -56,6 +55,7 @@ impl<'a> ElfArchive {
         Ok(
             ElfArchive {
                 file: elf,
+                path: PathBuf::from(path.as_ref()),
                 root,
                 files,
             }
