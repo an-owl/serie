@@ -2,7 +2,7 @@ use elf::endian::AnyEndian;
 use elf::section::SectionHeader;
 use elf::ElfStream;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, OsStr, OsString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,7 @@ pub struct ElfArchive {
     file: ElfStream<AnyEndian, File>,
     /// Indicates the archive root directory
     root: Option<usize>,
-    files: BTreeMap<CString, SectionHeader>,
+    files: BTreeMap<OsString, SectionHeader>,
 }
 
 impl ElfArchive {
@@ -38,14 +38,15 @@ impl ElfArchive {
             let string = match section.sh_type {
                 abi::SHT_AR_ROOT => {
                     root = Some(sh_num);
-                    CString::new(b"/\0").unwrap()
+                    OsString::from("/")
                 },
                 _ => {
-                    let Some(str_raw) = strings.get(section.sh_name as usize..).and_then(|e| core::ffi::CStr::from_bytes_until_nul(e).ok()) else {
+                    use std::os::unix::ffi::OsStrExt;
+                    let Some(str_raw) = strings.get(section.sh_name as usize..).and_then(|e| CStr::from_bytes_until_nul(e).ok()) else {
                         eprintln!("Failed to get section name string");
                         return Err(Error::FileMalformed(None))
                     };
-                    CString::from(str_raw)
+                    OsStr::from_bytes(str_raw.to_bytes()).to_os_string()
                 }
             };
 
@@ -62,7 +63,7 @@ impl ElfArchive {
         )
     }
 
-    pub fn get_file(&'_ mut self, f_name: &CStr) -> Option<ArchiveFile<'_>> {
+    pub fn get_file(&'_ mut self, f_name: &OsStr) -> Option<ArchiveFile<'_>> {
         let shdr = self.files.get(f_name)?;
         let (t, None) = self.file.section_data(shdr).inspect_err(|e| eprintln!("Failed to get file `{:?}`: {e:?}", f_name)).ok()? else {
             panic!("No compression support yet")
@@ -73,6 +74,11 @@ impl ElfArchive {
                 data: t,
             }
         )
+    }
+
+    /// Returns all file names in the archive.
+    pub fn list(&self) -> impl Iterator<Item=&OsString> {
+        self.files.keys()
     }
 }
 
@@ -138,25 +144,25 @@ pub enum Error {
 mod tests {
     use crate::abi::SHT_AR_FILE;
     use crate::ElfArchive;
-    use std::ffi::CStr;
+    use std::ffi::OsStr;
     use std::fs;
     use std::fs::File;
 
     const TEST_FILE: &str = "tests/resc/bash";
-    const SMOLSPITE_NAME: &[u8] = b"smolspite.ppm\0";
+    const SMOLSPITE_NAME: &str = "smolspite.ppm";
 
     #[test]
     fn test_file_loading() {
         let ar = ElfArchive::open(TEST_FILE).unwrap();
         assert!(ar.root.is_none());
-        let file = ar.files.get(CStr::from_bytes_until_nul(SMOLSPITE_NAME).unwrap()).unwrap();
+        let file = ar.files.get(OsStr::new(SMOLSPITE_NAME)).unwrap();
         assert_eq!(file.sh_type, SHT_AR_FILE);
     }
 
     #[test]
     fn file_fetch_simple() {
         let mut ar = ElfArchive::open(TEST_FILE).unwrap();
-        let file = ar.get_file(CStr::from_bytes_until_nul(SMOLSPITE_NAME).unwrap()).unwrap();
+        let file = ar.get_file(OsStr::new(SMOLSPITE_NAME)).unwrap();
 
         let smolspite = fs::read("tests/resc/smolspite.ppm").unwrap();
         assert_eq!(file.data, smolspite);
@@ -165,7 +171,7 @@ mod tests {
     #[test]
     fn file_info() {
         let mut ar = ElfArchive::open(TEST_FILE).unwrap();
-        let file = ar.get_file(CStr::from_bytes_until_nul(SMOLSPITE_NAME).unwrap()).unwrap();
+        let file = ar.get_file(OsStr::new(SMOLSPITE_NAME)).unwrap();
         assert_eq!(file.owner(), (0x1000,0x1001));
         let data = file.data();
         let smol = File::open("tests/resc/smolspite.ppm").unwrap();

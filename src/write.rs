@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -129,16 +130,14 @@ impl Builder {
 
                 BuilderOperation::Chown { check, user, group } => {
                     let (uid,gid) = if check {
-                        entry.file.push('\0');
+
 
                         let Some(file) = archive.get_file(
-                            std::ffi::CStr::from_bytes_with_nul(
-                                entry.file.as_bytes()
-                            ).unwrap() // shouldn't panic, we push a null byte
+                            OsStr::new(&entry.file)
+                             // shouldn't panic, we push a null byte
                         ) else { return Err(Error::FileNotInArchive(entry.file)) };
 
                         let (old_uid, old_gid) = file.owner();
-                        entry.file.pop();
                         (user.unwrap_or(old_uid) ,group.unwrap_or(old_gid))
 
                     } else {
@@ -225,7 +224,7 @@ mod tests {
     use super::*;
 
 
-    const SMOLSPITE_NAME: &std::ffi::CStr = c"smolspite.ppm";
+    const SMOLSPITE_NAME: &str = "smolspite.ppm";
 
 
     #[test]
@@ -257,7 +256,7 @@ mod tests {
         builder.run("llvm-objcopy", &mut ar).unwrap();
 
         let mut ar = crate::ElfArchive::open(test_file).unwrap();
-        let ss = ar.get_file(SMOLSPITE_NAME).unwrap();
+        let ss = ar.get_file(OsStr::new(SMOLSPITE_NAME)).unwrap();
         assert_eq!(ss.data(), ss_buff);
         let meta = ss_file.metadata().unwrap();
         assert_eq!(ss.owner(), (meta.uid(), meta.gid()));
@@ -268,7 +267,7 @@ mod tests {
         builder.run("llvm-objcopy", &mut ar).unwrap();
 
         let mut ar = crate::ElfArchive::open(test_file).unwrap();
-        let ss = ar.get_file(SMOLSPITE_NAME).unwrap();
+        let ss = ar.get_file(OsStr::new(SMOLSPITE_NAME)).unwrap();
         assert_eq!(ss.data(), ss_buff);
         assert_eq!(ss.owner(), (0, 0));
 
@@ -278,7 +277,7 @@ mod tests {
         builder.run("llvm-objcopy", &mut ar).unwrap();
 
         let mut ar = crate::ElfArchive::open(test_file).unwrap();
-        assert!(ar.get_file(SMOLSPITE_NAME).is_none());
+        assert!(ar.get_file(OsStr::new(SMOLSPITE_NAME)).is_none());
 
 
         let mut elfedit = std::process::Command::new("elfedit");
