@@ -80,6 +80,10 @@ impl ElfArchive {
     pub fn list(&self) -> impl Iterator<Item=&OsString> {
         self.files.keys()
     }
+
+    pub fn filename(&self) -> &Path {
+        self.path.as_path()
+    }
 }
 
 pub struct ArchiveFile<'a> {
@@ -87,12 +91,19 @@ pub struct ArchiveFile<'a> {
     data: &'a [u8]
 }
 
-struct ArchiveHeader {
+impl std::ops::Deref for ElfArchive {
+    type Target = ElfStream<AnyEndian, File>;
+    fn deref(&self) -> &Self::Target {
+        &self.file
+    }
+}
+
+pub struct ArchiveHeader {
     _sh_name: u32,
-    _sh_type: u32,
+    pub sh_type: u32,
     _sh_flags: u64,
-    file_owner: libc::uid_t,
-    file_group: libc::gid_t, // Not supported on elf32, use current group instead
+    pub file_owner: libc::uid_t,
+    pub file_group: libc::gid_t, // Not supported on elf32, use current group instead
     _sh_offset: u64,
     _sh_size: u64,
     _sh_link: u32, // Unallocated
@@ -111,6 +122,10 @@ impl ArchiveFile<'_> {
     pub fn data(&'_ self) -> std::borrow::Cow<'_, [u8]> {
         std::borrow::Cow::from(self.data)
     }
+
+    pub fn header(&self) -> &ArchiveHeader {
+        &self.header
+    }
 }
 
 impl From<&SectionHeader> for ArchiveHeader {
@@ -118,7 +133,7 @@ impl From<&SectionHeader> for ArchiveHeader {
 
         Self {
             _sh_name: sh.sh_name,
-            _sh_type: sh.sh_type,
+            sh_type: sh.sh_type,
             _sh_flags: sh.sh_flags,
             file_owner: sh.sh_addr as libc::uid_t,
             file_group: (sh.sh_addr >> libc::gid_t::BITS) as libc::gid_t,
@@ -179,18 +194,18 @@ mod tests {
     }
 }
 
-mod abi {
+pub mod abi {
     use elf::abi::SHT_LOUSER;
     type ElfSht = u32;
     /// Indicates that the section contains an archive file.
-    pub(super) const SHT_AR_FILE: ElfSht = SHT_LOUSER;
+    pub const SHT_AR_FILE: ElfSht = SHT_LOUSER;
 
     /// Indicates that the section contains a directory.
     /// A directory must have it's `s_entsize` field set to `8` or `4`.
     /// The section may contain an array of section numbers indicating all the sections contained in this file.
     /// When present the first entry must contain this sections number,
     /// and the second entry must contain the parent directories section number.
-    pub(super) const SHT_AR_DIR: ElfSht = SHT_AR_FILE + 1;
+    pub const SHT_AR_DIR: ElfSht = SHT_AR_FILE + 1;
 
     /// Indicates that the section is a root directory.
     /// Semantics are identical to [SHT_AR_DIR].
@@ -198,8 +213,8 @@ mod abi {
     ///
     /// Note: This section should either have the name "/", "." or preferably ""
     /// The filename will be overridden to "/" internally.
-    pub(super) const SHT_AR_ROOT: ElfSht = SHT_AR_FILE + 2;
+    pub const SHT_AR_ROOT: ElfSht = SHT_AR_FILE + 2;
 
     /// This is the highest `SHT_*` we use.
-    pub(super) const SHT_AR_LAST: ElfSht = SHT_AR_FILE + 2;
+    pub const SHT_AR_LAST: ElfSht = SHT_AR_FILE + 2;
 }
