@@ -146,8 +146,9 @@ impl Builder {
 
 
                     let mut command = Command::new(objcopy);
-                    command.arg("--adjust-section-vma").arg(format!("{}=0x{:08x}{:08x}", entry.file, uid, gid));
+                    command.arg("--adjust-section-vma").arg(format!("{}=0x{gid:08x}{uid:08x}", entry.file));
                     command.arg(&archive.path).spawn().map_err(Error::FailedToStartChild)?.wait().map_err(Error::ChildError)?;
+                    command.spawn().map_err(Error::FailedToStartChild)?.wait().map_err(Error::ChildError)?;
                 }
 
                 BuilderOperation::Remove => {
