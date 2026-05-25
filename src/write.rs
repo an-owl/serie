@@ -165,9 +165,10 @@ impl Builder {
         let path = PathBuf::from(format!("/tmp/{}_empty", env!("CARGO_CRATE_NAME")));
 
         if path.is_file() {
-            std::fs::File::open(&path).map_err(|_| Error::FailedToCreateDirFile)?.set_len(0).map_err(|_| Error::FailedToCreateDirFile)?;
+            std::fs::File::create(&path).map_err(|_| Error::FailedToCreateDirFile)?;
             Ok(path)
         } else {
+            std::fs::remove_file(&path).map_err(|_| Error::FailedToCreateDirFile)?;
             std::fs::File::create(&path).map_err(|_| Error::FailedToCreateDirFile)?;
             Ok(path)
         }
