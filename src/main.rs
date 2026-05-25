@@ -391,9 +391,13 @@ impl Drop for RestoreElfType {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::fs::File;
+    use std::io::Read;
     use crate::{ModifyOperation, Options};
     use clap::Parser;
     use std::path::Path;
+    use elf_ar::ElfArchive;
 
     #[test]
     fn parse_add() {
@@ -449,5 +453,132 @@ mod tests {
         assert_eq!(op.new_uid, None);
         assert_eq!(op.new_gid, None);
     }
-    
+
+    #[test]
+    fn test_add() {
+        let archive_name = "add.elf";
+        std::fs::copy("/bin/bash", archive_name).unwrap();
+
+        let opts = Options::try_parse_from(["", "add.elf", "add", "Cargo.toml","target","Cargo.lock"]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let mut found = 0;
+
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        for i in archive.list().cloned().collect::<Vec<_>>() {
+            let t = archive.get_file(&i).unwrap();
+
+            match i.to_str().unwrap() {
+                "target" => {
+                    assert_eq!(t.header().sh_type, elf_ar::abi::SHT_AR_DIR);
+                    found |= 1;
+                }
+                "Cargo.lock" => {
+                    assert_eq!(t.header().sh_type, elf_ar::abi::SHT_AR_FILE);
+                    found |= 1 << 1;
+                }
+                "Cargo.toml" => {
+                    assert_eq!(t.header().sh_type, elf_ar::abi::SHT_AR_FILE);
+                    found |= 1 << 2;
+                }
+                _ => panic!("unexpected file"),
+            }
+        }
+        std::fs::remove_file(archive_name).unwrap();
+        assert_eq!(found, 7);
+    }
+
+    #[test]
+    fn test_extract() {
+        let archive_name = "extract.elf";
+        std::fs::copy("/bin/bash", archive_name).unwrap();
+        let opts = Options::try_parse_from(["", archive_name, "add", "Cargo.toml","target","Cargo.lock"]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let output_dir = "extract.d";
+        let opts = Options::try_parse_from(["", archive_name, "ex", "Cargo.toml","target","Cargo.lock", "--output", output_dir]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let mut new = File::open(output_dir.to_string()+"/Cargo.toml").unwrap();
+        let mut new_buff = Vec::new();
+        new.read_to_end(&mut new_buff).unwrap();
+        let mut old = File::open("Cargo.toml").unwrap();
+        let mut old_buff = Vec::new();
+        old.read_to_end(&mut old_buff).unwrap();
+        assert_eq!(new_buff, old_buff);
+
+        let mut new = File::open(output_dir.to_string()+"/Cargo.lock").unwrap();
+        let mut new_buff = Vec::new();
+        new.read_to_end(&mut new_buff).unwrap();
+        let mut old = File::open("Cargo.lock").unwrap();
+        let mut old_buff = Vec::new();
+        old.read_to_end(&mut old_buff).unwrap();
+        assert_eq!(new_buff, old_buff);
+
+        let tgt = File::open(output_dir.to_string()+"/target").unwrap();
+        assert!(tgt.metadata().unwrap().is_dir());
+
+        std::fs::remove_dir_all(output_dir).unwrap();
+        std::fs::remove_file(archive_name).unwrap();
+    }
+
+    #[test]
+    fn test_modify() {
+        let archive_name = "modify.elf";
+        std::fs::copy("/bin/bash", archive_name).unwrap();
+        let opts = Options::try_parse_from(["",archive_name, "add", "Cargo.toml","target","Cargo.lock"]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let opts = Options::try_parse_from(["",archive_name,"mod", "Cargo.toml:owner=0:0","Cargo.lock:gid=0","target:uid=0"]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        let file = archive.get_file(OsStr::new("Cargo.toml")).unwrap();
+        assert_eq!(file.header().file_owner,0);
+        assert_eq!(file.header().file_group,0);
+
+        let file = archive.get_file(OsStr::new("Cargo.lock")).unwrap();
+        assert_eq!(file.header().file_group,0);
+
+        let file = archive.get_file(OsStr::new("target")).unwrap();
+        assert_eq!(file.header().file_owner,0);
+
+        std::fs::remove_file(archive_name).unwrap();
+    }
+
+    #[test]
+    fn test_remove() {
+        let archive_name = "remove.elf";
+        std::fs::copy("/bin/bash", archive_name).unwrap();
+        let opts = Options::try_parse_from(["",archive_name, "add", "Cargo.toml","target","Cargo.lock"]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let opts = Options::try_parse_from(["",archive_name,"remove", "Cargo.toml"]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        let None = archive.get_file(OsStr::new("Cargo.toml")) else {
+            panic!()
+        };
+        archive.get_file(OsStr::new("Cargo.lock")).unwrap();
+        archive.get_file(OsStr::new("target")).unwrap();
+
+        let opts = Options::try_parse_from(["",archive_name,"remove", "Cargo.lock"]).unwrap();
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        opts.operate(&mut archive);
+
+        let mut archive = ElfArchive::open(archive_name).unwrap();
+        let None = archive.get_file(OsStr::new("Cargo.lock")) else {
+            panic!()
+        };
+        archive.get_file(OsStr::new("target")).unwrap();
+        std::fs::remove_file(archive_name).unwrap();
+    }
 }
