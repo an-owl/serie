@@ -11,8 +11,6 @@ pub mod write;
 pub struct ElfArchive {
     path: PathBuf,
     file: ElfStream<AnyEndian, File>,
-    /// Indicates the archive root directory
-    root: Option<usize>,
     files: BTreeMap<OsString, SectionHeader>,
 }
 
@@ -28,16 +26,14 @@ impl ElfArchive {
         };
         let strings = Vec::from(strings);
         let mut files = BTreeMap::new();
-        let mut root = None;
 
-        for (sh_num, section) in elf.section_headers().iter().enumerate().filter(|(_,sh)| {
+        for section in elf.section_headers().iter().filter(|sh| {
             // Filter out all unimportant sections.
             matches!(sh.sh_type, abi::SHT_AR_FILE..abi::SHT_AR_LAST)
         }) {
 
             let string = match section.sh_type {
                 abi::SHT_AR_ROOT => {
-                    root = Some(sh_num);
                     OsString::from("/")
                 },
                 _ => {
@@ -57,7 +53,6 @@ impl ElfArchive {
             ElfArchive {
                 file: elf,
                 path: PathBuf::from(path.as_ref()),
-                root,
                 files,
             }
         )
@@ -169,7 +164,6 @@ mod tests {
     #[test]
     fn test_file_loading() {
         let ar = ElfArchive::open(TEST_FILE).unwrap();
-        assert!(ar.root.is_none());
         let file = ar.files.get(OsStr::new(SMOLSPITE_NAME)).unwrap();
         assert_eq!(file.sh_type, SHT_AR_FILE);
     }
