@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand};
-use elf_ar::ElfArchive;
+use serie::ElfArchive;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::Write;
@@ -63,7 +63,7 @@ impl Options {
 
     fn add(&self, ar: &mut ElfArchive, files: &[PathBuf]) {
         let _restore = RestoreElfType::new(ar,self);
-        let mut builder = elf_ar::write::Builder::new();
+        let mut builder = serie::write::Builder::new();
         for file in files.iter().filter(|p| !p.as_os_str().is_empty()) {
             builder.add_file(file,&file.display().to_string());
         }
@@ -76,7 +76,7 @@ impl Options {
     }
 
     fn remove(&self, ar: &mut ElfArchive, files: &[String]) {
-        let mut builder = elf_ar::write::Builder::new();
+        let mut builder = serie::write::Builder::new();
         for file in files.iter().filter(|s| !s.is_empty()) {
             builder.remove_file(file);
         }
@@ -115,13 +115,13 @@ impl Options {
             };
 
             match af.header().sh_type {
-                elf_ar::abi::SHT_AR_DIR | elf_ar::abi::SHT_AR_ROOT => {
+                serie::abi::SHT_AR_DIR | serie::abi::SHT_AR_ROOT => {
                     let Ok(_) = std::fs::create_dir(&file).inspect_err(|e| eprintln!("Failed to create directory {}: {e}", file.display())) else {
                         continue;
                     };
                 }
 
-                elf_ar::abi::SHT_AR_FILE => {
+                serie::abi::SHT_AR_FILE => {
                     let Ok(mut f) = File::create(&file).inspect_err(|e| eprintln!("Failed to create file {}: {e}", file.display())) else {
                         continue;
                     };
@@ -309,7 +309,7 @@ impl ModifyOperation {
     }
 
     fn update(&self, opts: &Options, archive: &mut ElfArchive) -> Result<(), ()> {
-        let mut builder = elf_ar::write::Builder::new();
+        let mut builder = serie::write::Builder::new();
         if self.new_uid.is_some() | self.new_gid.is_some() {
             builder.set_owner(
                 &String::from_utf8_lossy(self.file.as_bytes()),
@@ -397,7 +397,7 @@ mod tests {
     use crate::{ModifyOperation, Options};
     use clap::Parser;
     use std::path::Path;
-    use elf_ar::ElfArchive;
+    use serie::ElfArchive;
 
     #[test]
     fn parse_add() {
@@ -471,15 +471,15 @@ mod tests {
 
             match i.to_str().unwrap() {
                 "target" => {
-                    assert_eq!(t.header().sh_type, elf_ar::abi::SHT_AR_DIR);
+                    assert_eq!(t.header().sh_type, serie::abi::SHT_AR_DIR);
                     found |= 1;
                 }
                 "Cargo.lock" => {
-                    assert_eq!(t.header().sh_type, elf_ar::abi::SHT_AR_FILE);
+                    assert_eq!(t.header().sh_type, serie::abi::SHT_AR_FILE);
                     found |= 1 << 1;
                 }
                 "Cargo.toml" => {
-                    assert_eq!(t.header().sh_type, elf_ar::abi::SHT_AR_FILE);
+                    assert_eq!(t.header().sh_type, serie::abi::SHT_AR_FILE);
                     found |= 1 << 2;
                 }
                 _ => panic!("unexpected file"),
